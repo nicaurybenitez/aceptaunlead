@@ -1,0 +1,48 @@
+name: Deploy to production
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: SSH deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script_stop: true
+          command_timeout: 10m
+          script: |
+            set -euo pipefail
+            export PATH="/opt/plesk/php/8.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            cd "${{ secrets.DEPLOY_PATH }}"
+
+            echo "==> Pulling latest code"
+            git fetch --prune origin
+            git reset --hard origin/master
+
+            echo "==> Installing composer dependencies"
+            composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+            echo "==> Running migrations"
+            php artisan migrate --force
+
+            echo "==> Clearing caches"
+            php artisan config:clear
+            php artisan route:clear
+            php artisan view:clear
+
+            echo "==> Deploy complete"
